@@ -21,6 +21,7 @@ workspace:
   - apps/photos/plugins/ente_crypto
   - apps/photos/plugins/ente_panorama_viewer
   - apps/photos/plugins/ente_photos_platform
+  - apps/photos/plugins/ente_pip
   - apps/photos/plugins/ente_vision
   - apps/photos/plugins/ffmpeg
   - apps/photos/plugins/media_extension
@@ -54,6 +55,7 @@ workspace:
   - packages/qr
   - packages/scoped_dir_access
   - packages/screen_cover
+  - packages/secure_storage
   - packages/sharing
   - packages/strings
   - packages/ui
