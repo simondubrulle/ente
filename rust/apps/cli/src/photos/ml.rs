@@ -12,8 +12,12 @@ use ente_core::{
 use ente_photos::{
     db::{self as photos_db, Connection},
     discover::{self, DiscoverQuery},
+    memories::CityLookup,
     ml_data::{self, FETCH_LIMIT, MlData, Outcome},
+    ml_db::{CLIP_ML_VERSION, ClipEmbedding, FACE_ML_VERSION, FaceRow},
     ml_store::{self, Index, MlStore, VecDbError},
+    people::PersonLinks,
+    rewind::{self, RewindRequest, RewindState},
     similar_images::{self, Candidate, Group, People},
 };
 use rusqlite::{ErrorCode, ffi};
@@ -77,6 +81,10 @@ pub async fn sync(
     Ok(cache)
 }
 
+pub fn exists(account_dir: &Path) -> bool {
+    account_dir.join(DIRECTORY).join(STORE).exists()
+}
+
 pub fn remove(account_dir: &Path) -> Result<()> {
     let directory = account_dir.join(DIRECTORY);
     match fs::remove_dir_all(&directory) {
@@ -123,16 +131,35 @@ impl Cache {
     }
 
     pub fn matches(&self, queries: &[DiscoverQuery]) -> Result<Vec<Vec<i64>>> {
+        self.fill_clip_index("searching the stored data instead")?;
+        self.checked(discover::matches(&self.store, queries))
+    }
+
+    pub fn rewind(
+        &self,
+        request: &RewindRequest,
+        links: &PersonLinks,
+        cities: Option<&dyn CityLookup>,
+    ) -> Result<RewindState> {
+        self.checked(self.store.replace_person_links(links))?;
+        self.fill_clip_index("near-duplicate photos may be picked")?;
+        self.checked(rewind::compute_rewind(
+            request,
+            Some(&self.store),
+            cities,
+            None,
+        ))
+    }
+
+    fn fill_clip_index(&self, fallback: &str) -> Result<()> {
         if let Err(error) = self.store.fill_clip_index(false) {
             let error = anyhow::Error::from(error);
             if is_damaged(&error, self.clip_index()) {
                 return Err(self.damaged(error));
             }
-            eprintln!(
-                "cannot build the machine learning index ({error:#}); searching the stored data instead"
-            );
+            eprintln!("cannot build the machine learning index ({error:#}); {fallback}");
         }
-        self.checked(discover::matches(&self.store, queries))
+        Ok(())
     }
 
     pub fn similar(
@@ -154,6 +181,27 @@ impl Cache {
     pub fn indexed(&self) -> Result<HashSet<i64>> {
         let indexed = self.store.db().clip_indexed_file_with_version();
         Ok(self.checked(indexed)?.into_keys().collect())
+    }
+
+    pub fn face_indexed(&self) -> Result<HashSet<i64>> {
+        let indexed = self.store.db().face_indexed_file_ids(FACE_ML_VERSION);
+        Ok(self.checked(indexed)?.into_keys().collect())
+    }
+
+    pub fn faces(&self, file_ids: &[i64]) -> Result<Vec<FaceRow>> {
+        let faces = self
+            .store
+            .db()
+            .get_faces_for_file_ids(file_ids, FACE_ML_VERSION);
+        self.checked(faces)
+    }
+
+    pub fn clip(&self, file_ids: &[i64]) -> Result<Vec<ClipEmbedding>> {
+        let embeddings = self
+            .store
+            .db()
+            .get_clip_embeddings_for_file_ids_from_version(file_ids, CLIP_ML_VERSION);
+        self.checked(embeddings)
     }
 
     pub async fn download(

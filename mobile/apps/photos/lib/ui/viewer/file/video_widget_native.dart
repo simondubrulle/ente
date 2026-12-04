@@ -1,7 +1,7 @@
 import "dart:async";
 import "dart:io";
 
-import "package:ente_pip/ente_pip.dart";
+import "package:ente_photos_platform/ente_photos_platform.dart";
 import "package:ente_pure_utils/ente_pure_utils.dart";
 import "package:ente_strings/ente_strings.dart";
 import "package:flutter/material.dart";
@@ -580,9 +580,7 @@ class _VideoWidgetNativeState extends State<VideoWidgetNative>
   void _publishPipState() {
     final pipController = widget.pipController;
     if (pipController == null || !_isPipSupported) return;
-    if (widget.isFromMemories ||
-        widget.selectedPreview ||
-        _isProgressiveSource) {
+    if (widget.isFromMemories || _isProgressiveSource) {
       pipController.clear(this);
       return;
     }

@@ -507,6 +507,21 @@ Each member has id, email, status (admin, member or invited), admin, usedBytes a
         #[command(subcommand)]
         command: SimilarCommand,
     },
+    #[command(about = "Export the machine learning data of your photos")]
+    Ml {
+        #[arg(
+            long,
+            global = true,
+            value_name = "ALBUM",
+            help = "Limit to an album ID or exact name"
+        )]
+        album: Option<String>,
+        #[command(subcommand)]
+        command: MlCommand,
+    },
+    #[command(about = "Summarize a year of your photos, as Ente Rewind does")]
+    #[command(after_long_help = REWIND_HELP)]
+    Rewind(RewindArgs),
 }
 
 #[derive(Args)]
@@ -942,6 +957,39 @@ Examples:
   ente photos similar list
   ente photos similar list --threshold 0.02 --sort recent";
 
+const REWIND_HELP: &str = "Refreshes file metadata, people and machine learning data first; --offline reads previously synced data.
+Computes the statistics and photo picks behind Ente Rewind, the yearly recap in the Ente Photos app, for one year of your files.
+Covers the files you own. A file's date is dateTime when recorded, otherwise createdAt in this computer's time zone; set TZ to use another zone.
+Totals count every file from the year; picks come only from files that are neither hidden nor archived and, once people are synced, leave out people you hide from memories.
+Each chapter appears only when the year has enough photos for it, as in the app.
+Colour, people and some badges use the machine learning results the Ente apps saved; the CLI does not analyze files itself.
+When machine learning is off for your account, those chapters are left out, and the people and machine learning data synced to this device are removed.
+People chapters cover the people you named in the app, leaving out you, the person linked to your account email.
+Places and tour need the location data the CLI downloads on first use; without it, they are left out.
+Rewind stops if the details of an album cannot be read, because the album could be hidden, or if file metadata or the machine learning status
+cannot be refreshed. Unreadable files or person records, a failed people refresh, machine learning results that could not be downloaded for some
+files, and missing location data make the report incomplete: it is still printed and the command exits with an error; later runs try again.
+With --json, returns an object. Fields: year (integer); mlCoverage (share of the year's photos and videos with both face and CLIP results,
+null when machine learning is off or, offline, when this device has no machine learning data; if an earlier online run stopped during its
+first machine learning sync, run online again); chapters (object). Each chapter is null when it does not appear.
+File IDs are strings, best first; dates are YYYY-MM-DD.
+Chapters: totals, colour, places, spots, busiestDay, favourites, weeklyHabit, badge, scrapbook, finale, tour, peopleRace, newFaces.
+
+Examples:
+  ente photos rewind
+  ente photos rewind --year 2025 --json";
+
+#[derive(Args)]
+pub struct RewindArgs {
+    #[arg(
+        long,
+        value_name = "YEAR",
+        value_parser = clap::value_parser!(i32).range(1..=9998),
+        help = "Year to summarize; defaults to the current year, or the previous year until January 17"
+    )]
+    pub year: Option<i32>,
+}
+
 #[derive(Subcommand)]
 pub enum SimilarCommand {
     #[command(about = "List groups of similar photos")]
@@ -980,6 +1028,57 @@ pub enum SimilarSort {
     Size,
     Recent,
     Count,
+}
+
+const ML_EXPORT_HELP: &str = "Refreshes machine learning data, people and file metadata first; --offline reads previously synced data.
+Writes the machine learning results the Ente apps saved for your files to stdout as JSON Lines, one line per file, ordered by file ID.
+The CLI does not analyze files itself. Covers your own files, including files in hidden albums; files others share with you are not included.
+A file has a line when it has face or CLIP results or people assigned to it.
+Requires machine learning to be on for your account in the Ente Photos app;
+when it is off, the people and machine learning data synced to this device are removed.
+Files that cannot be read, whose machine learning data the server could not return, or whose stored results cannot be converted
+to the export format are each reported, as are person records that cannot be read.
+If selected files are still missing after a failed download request, the CLI reports how many.
+In each case the other files are still written and the command exits with an error; later runs try failed downloads again.
+If people cannot be refreshed, the command stops before writing anything.
+Each line has fileId (string); people (array); faces (array, null when the file has no usable face results).
+A person has id, name (strings) and hidden (boolean); people lists the named people assigned to the file, also without a face.
+People you hid or ignored in the app keep their name and have hidden set to true; groups of faces without a name are left out.
+A face has faceId (string); person (null without a named person); box (x, y, width, height); landmarks (array of x, y);
+score, blur (numbers). Box and landmark coordinates are fractions of the image width and height.
+With --embeddings, each face also has embedding, and each line has clip, an object with embedding, or null without CLIP results.
+An int8 embedding is an object with scale (number) and values (integers from -127 to 127); each value times scale approximates the original.
+--embeddings fp32 writes each embedding as an array of numbers.
+
+Examples:
+  ente photos ml export > ml.jsonl
+  ente photos ml export --album Holidays --embeddings > holidays.jsonl
+  ente photos ml export --embeddings fp32 > ml.jsonl";
+
+#[derive(Subcommand)]
+pub enum MlCommand {
+    #[command(about = "Write faces, people and embeddings as JSON Lines")]
+    #[command(after_long_help = ML_EXPORT_HELP)]
+    Export(MlExportArgs),
+}
+
+#[derive(Args)]
+pub struct MlExportArgs {
+    #[arg(
+        long,
+        value_enum,
+        value_name = "FORMAT",
+        num_args = 0..=1,
+        default_missing_value = "int8",
+        help = "Include face and CLIP embeddings, as int8 (default) or fp32"
+    )]
+    pub embeddings: Option<EmbeddingFormat>,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+pub enum EmbeddingFormat {
+    Int8,
+    Fp32,
 }
 
 fn similar_distance(input: &str) -> Result<f64, String> {
