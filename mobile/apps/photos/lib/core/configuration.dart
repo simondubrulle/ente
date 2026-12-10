@@ -278,7 +278,6 @@ class Configuration implements LockScreenHost, AccountSettingsHost {
     );
 
     await FilesDB.instance.clearTable();
-    await localDateTimeBackfill.scheduleIfNeeded();
     await GalleryDownloadsDB.instance.clearTable();
     await CollectionsDB.instance.clearTable();
     await MemoriesDB.instance.clearTable();
@@ -605,6 +604,14 @@ class Configuration implements LockScreenHost, AccountSettingsHost {
 
   bool hasConfiguredAccount() {
     return isLoggedIn() && _key != null;
+  }
+
+  bool get isMissingRecoveryKey {
+    if (!hasConfiguredAccount()) return false;
+    final attributes = getKeyAttributes();
+    return attributes != null &&
+        ((attributes.recoveryKeyEncryptedWithMasterKey ?? '').isEmpty ||
+            (attributes.recoveryKeyDecryptionNonce ?? '').isEmpty);
   }
 
   void setVolatilePassword(String volatilePassword) {
